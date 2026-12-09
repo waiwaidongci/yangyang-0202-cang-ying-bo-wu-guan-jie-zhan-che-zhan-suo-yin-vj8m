@@ -2,7 +2,7 @@
 import json
 from collections import Counter
 
-from domain import generation, loans, withdrawal
+from domain import generation, loans, wire, withdrawal
 from runtime.errors import BusinessError
 
 def active_at(conn,body):
@@ -55,9 +55,7 @@ def search(conn,body,role):
     return {"generation":draft["id"],"through":draft["watermark"],"state":"searched",
             "hits":results,"suppressed_counts":dict(errors)}
 
-def card(conn,body,role):
-    draft,at=active_at(conn,body)
-    accession=loans.text(body,"accession")
+def public_row(conn,draft,accession,at):
     row=conn.execute("SELECT * FROM card WHERE generation=? AND accession=?",
                      (draft["id"],accession)).fetchone()
     if row is None:
@@ -65,6 +63,11 @@ def card(conn,body,role):
     reason=withdrawal.serving_visibility(conn,row,at)
     if reason:
         raise BusinessError("Card is not publicly displayable",410,code=reason)
+    return row
+
+def card(conn,body,role):
+    draft,at=active_at(conn,body)
+    row=public_row(conn,draft,loans.text(body,"accession"),at)
     return {**serialize(row),"generation":draft["id"],"through":draft["watermark"]}
 
 def guide(conn,body,role):
@@ -118,10 +121,103 @@ def wire_row(conn, sequence):
     ).fetchone()
 
 
-def related(conn, body, role):
-    requested = card(conn,body,role)
-    label_query = " ".join(requested["labels"]) or requested["title"]
-    result = search(conn,{"query":label_query[:140],"at":body["at"],"limit":8},role)
-    same_room = [hit for hit in result["hits"] if hit["room"]==requested["room"]
-                 and hit["accession"]!=requested["accession"]]
-    return {"accession":requested["accession"],"generation":result["generation"],"related":same_room}
+SEATS=3
+SCOPES=("room","gallery")
+
+def labels_of(row):
+    return set(json.loads(row["labels"]))
+
+def focus_label(body,base):
+    raw=body.get("focus")
+    if raw is None:
+        return None
+    if not isinstance(raw,str) or not raw.strip():
+        raise BusinessError("Invalid field focus",400,code="invalid_field")
+    label=wire.normalize_title(raw)
+    if label not in base:
+        raise BusinessError("Focus must be one of the card's own labels",422,code="invalid_focus")
+    return label
+
+def scope_of(body):
+    scope=body.get("scope","room")
+    if scope not in SCOPES:
+        raise BusinessError("Invalid field scope",400,code="invalid_field")
+    return scope
+
+def candidates(conn,generation_id,row,scope):
+    if scope=="gallery":
+        return conn.execute(
+            "SELECT * FROM card WHERE generation=? AND accession<>?",
+            (generation_id,row["accession"]),
+        ).fetchall()
+    return conn.execute(
+        "SELECT * FROM card WHERE generation=? AND room=? AND accession<>?",
+        (generation_id,row["room"],row["accession"]),
+    ).fetchall()
+
+def ranked(conn,generation_id,row,base,scope,focus=None):
+    # Deterministic order: most shared labels first, ties by accession. The
+    # candidate pool is fixed by hall scope, so other halls can never change
+    # the picks or their order.
+    scored=[]
+    for entry in candidates(conn,generation_id,row,scope):
+        shared=base&labels_of(entry)
+        if not shared or (focus is not None and focus not in shared):
+            continue
+        scored.append((-len(shared),entry["accession"],entry))
+    scored.sort(key=lambda item:item[:2])
+    return [item[2] for item in scored]
+
+def seat_entry(row,base):
+    return {"accession":row["accession"],"title":row["title"],"room":row["room"],
+            "labels":json.loads(row["labels"]),"shared":sorted(base&labels_of(row))}
+
+def related(conn,body,role):
+    draft,at=active_at(conn,body)
+    row=public_row(conn,draft,loans.text(body,"accession"),at)
+    base=labels_of(row)
+    focus=focus_label(body,base)
+    scope=scope_of(body)
+    seats=[]
+    for entry in ranked(conn,draft["id"],row,base,scope,focus):
+        if len(seats)>=SEATS:
+            break
+        if withdrawal.serving_visibility(conn,entry,at):
+            continue
+        seats.append(seat_entry(entry,base))
+    return {"accession":row["accession"],"room":row["room"],"generation":draft["id"],
+            "through":draft["watermark"],"at":at,"focus":focus,"scope":scope,"seats":seats}
+
+def sheet_seats(body):
+    seats=body.get("seats")
+    if not isinstance(seats,list) or len(seats)>SEATS:
+        raise BusinessError("Invalid field seats",400,code="invalid_field")
+    picked=[]
+    for entry in seats:
+        if isinstance(entry,str):
+            picked.append(entry)
+        elif isinstance(entry,dict) and isinstance(entry.get("accession"),str):
+            picked.append(entry["accession"])
+        else:
+            raise BusinessError("Invalid field seats",400,code="invalid_field")
+    return picked
+
+def verify_sheet(conn,body,role):
+    # A tour sheet is verified against the pinned generation, whose cards are
+    # immutable. Later withdrawals, closures or rollbacks cannot rewrite what
+    # was recommended, so the ranking is recomputed without serving fences.
+    draft=generation.get(conn,loans.number(body,"generation",1))
+    accession=loans.text(body,"accession")
+    at=loans.number(body,"at")
+    row=conn.execute("SELECT * FROM card WHERE generation=? AND accession=?",
+                     (draft["id"],accession)).fetchone()
+    if row is None:
+        raise BusinessError("Card is absent from this display",404,code="unknown_card")
+    base=labels_of(row)
+    focus=focus_label(body,base)
+    scope=scope_of(body)
+    expected=[entry["accession"]
+              for entry in ranked(conn,draft["id"],row,base,scope,focus)[:SEATS]]
+    received=sheet_seats(body)
+    return {"accession":accession,"generation":draft["id"],"at":at,
+            "expected":expected,"received":received,"match":expected==received}

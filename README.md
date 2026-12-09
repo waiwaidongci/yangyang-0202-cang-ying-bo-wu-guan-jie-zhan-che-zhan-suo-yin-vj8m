@@ -42,6 +42,8 @@ HTTP 网关默认监听本机 `19721` 端口，`GET /health` 可检查就绪。�
 | `search-exhibition` | viewer |
 | `exhibition-card` | viewer |
 | `room-guide` | viewer |
+| `related-cards` | viewer |
+| `verify-tour-sheet` | viewer |
 | `display-coverage` | viewer |
 
 具体字段以及故障恢复参见 [业务操作](docs/museum-lending.md)。

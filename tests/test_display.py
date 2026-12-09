@@ -62,7 +62,7 @@ class DisplayTests(Scenario):
         related = display.related(self.conn,body,"viewer")
         self.assertEqual(related["accession"],"L-18")
         self.assertEqual(related["generation"],1)
-        self.assertEqual(related["related"],[])
+        self.assertEqual(related["seats"],[])
         withdrawal.recall(self.conn,self.data["withdrawal"],"admin")
         self.assertEqual(self.rejects(display.related,body,410),"recalled_by_lender")
         self.assertEqual(self.rejects(display.related,{"accession":"none","at":21},404),"unknown_card")
