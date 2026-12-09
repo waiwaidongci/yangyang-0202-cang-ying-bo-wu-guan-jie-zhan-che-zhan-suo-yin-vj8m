@@ -1,0 +1,80 @@
+{
+  "room": {
+    "room": "W1",
+    "name": "石艺厅",
+    "wing": "West"
+  },
+  "loans": [
+    {
+      "accession": "L-18",
+      "lender": "南寺碑刻馆",
+      "collection": "Stone rubbings",
+      "from": 10,
+      "until": 100
+    },
+    {
+      "accession": "L-21",
+      "lender": "河湾民俗馆",
+      "collection": "Harbor vessels",
+      "from": 15,
+      "until": 110
+    }
+  ],
+  "events": [
+    {
+      "sequence": 1,
+      "received": 11,
+      "proof": "C-331",
+      "accession": "L-18",
+      "room": "W1",
+      "title": "Stone dragon rubbing",
+      "labels": [
+        "dragon",
+        "Tang"
+      ]
+    },
+    {
+      "sequence": 2,
+      "received": 16,
+      "proof": "C-332",
+      "accession": "L-21",
+      "room": "W1",
+      "title": "Harbor water jug",
+      "labels": [
+        "pottery"
+      ]
+    }
+  ],
+  "revise": {
+    "sequence": 3,
+    "received": 25,
+    "proof": "C-333",
+    "accession": "L-18",
+    "room": "W1",
+    "title": "Dragon ridge rubbing",
+    "labels": [
+      "Tang",
+      "rubbing"
+    ]
+  },
+  "dirty": {
+    "sequence": 4,
+    "received": 26,
+    "proof": "C-334",
+    "accession": "L-XX",
+    "room": "W1",
+    "title": "Damaged shipment",
+    "labels": []
+  },
+  "query": {
+    "query": "dragon",
+    "at": 32,
+    "limit": 5
+  },
+  "withdrawal": {
+    "accession": "L-18",
+    "notice": "R-17",
+    "reason": "lender recall",
+    "effective": 31
+  }
+}
